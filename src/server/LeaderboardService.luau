@@ -14,6 +14,7 @@ export type LeaderboardEntry = {
 
 local FLUSH_INTERVAL_SECONDS = 60
 local READ_INTERVAL_SECONDS = 90
+local BIND_TO_CLOSE_TIMEOUT_SECONDS = 8
 local MAX_CONTINENTS = 6
 
 local LeaderboardService = {}
@@ -120,18 +121,28 @@ function LeaderboardService.FlushPending()
 		return
 	end
 
+	local pendingCount = 0
 	for code, delta in snapshot do
-		local ok, err = pcall(function()
-			store:UpdateAsync(code, function(oldValue: any): number
-				local base = if typeof(oldValue) == "number" then oldValue else 0
-				return base + delta
+		pendingCount += 1
+		task.spawn(function()
+			local ok, err = pcall(function()
+				store:UpdateAsync(code, function(oldValue: any): number
+					local base = if typeof(oldValue) == "number" then oldValue else 0
+					return base + delta
+				end)
 			end)
+			if not ok then
+				warn("[LeaderboardService] UpdateAsync failed for", code, err)
+				-- Re-add delta so the next flush retries safely.
+				pendingCountryDeltas[code] = (pendingCountryDeltas[code] or 0) + delta
+			end
+			pendingCount -= 1
 		end)
-		if not ok then
-			warn("[LeaderboardService] UpdateAsync failed for", code, err)
-			-- Re-add delta so the next flush retries safely.
-			pendingCountryDeltas[code] = (pendingCountryDeltas[code] or 0) + delta
-		end
+	end
+
+	local deadline = os.clock() + BIND_TO_CLOSE_TIMEOUT_SECONDS
+	while pendingCount > 0 and os.clock() < deadline do
+		task.wait(0.05)
 	end
 end
 
@@ -204,6 +215,10 @@ function LeaderboardService.Init(
 	Players.PlayerAdded:Connect(function(player: Player)
 		remotes.LeaderboardUpdate:FireClient(player, cachedTop6, currentWeekKey)
 	end)
+
+	for _, existing in Players:GetPlayers() do
+		remotes.LeaderboardUpdate:FireClient(existing, cachedTop6, currentWeekKey)
+	end
 
 	game:BindToClose(function()
 		LeaderboardService.FlushPending()

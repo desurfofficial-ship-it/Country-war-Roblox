@@ -100,6 +100,7 @@ local countryConfirmedLocal = false
 local hitmarkerToken = 0
 local killfeedEntries: { { frame: Frame, expiresAt: number } } = {}
 local activeHighlights: { [Player]: Highlight } = {}
+local otherPlayerConnections: { [Player]: { RBXScriptConnection } } = {}
 
 local function addCorner(parent: GuiObject, radius: number)
 	local c = Instance.new("UICorner")
@@ -1216,6 +1217,9 @@ function HudClient.Init(remotes: RemoteSetup.Remotes, onSelectWeapon: (string) -
 			end
 		end)
 		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
+		if char.Parent == nil or localPlayer.Character ~= char then
+			return
+		end
 		if hum ~= nil and hum:IsA("Humanoid") then
 			hum.Died:Connect(function()
 				isRespawning = true
@@ -1231,17 +1235,38 @@ function HudClient.Init(remotes: RemoteSetup.Remotes, onSelectWeapon: (string) -
 
 	localPlayer:GetAttributeChangedSignal("Country"):Connect(refreshAllTeamVisuals)
 
-	Players.PlayerAdded:Connect(function(other: Player)
-		other.CharacterAdded:Connect(function()
+	local function hookOtherPlayer(other: Player)
+		if other == localPlayer or otherPlayerConnections[other] ~= nil then
+			return
+		end
+		local charConn = other.CharacterAdded:Connect(function()
 			task.wait(0.2)
+			if other.Parent == Players then
+				updateCharacterReadability(other)
+			end
+		end)
+		local attrConn = other:GetAttributeChangedSignal("Country"):Connect(function()
 			updateCharacterReadability(other)
 		end)
-		other:GetAttributeChangedSignal("Country"):Connect(function()
+		otherPlayerConnections[other] = { charConn, attrConn }
+		if other.Character ~= nil then
 			updateCharacterReadability(other)
-		end)
-	end)
+		end
+	end
+
+	Players.PlayerAdded:Connect(hookOtherPlayer)
+	for _, existing in Players:GetPlayers() do
+		hookOtherPlayer(existing)
+	end
 
 	Players.PlayerRemoving:Connect(function(other: Player)
+		local conns = otherPlayerConnections[other]
+		if conns ~= nil then
+			for _, conn in conns do
+				conn:Disconnect()
+			end
+			otherPlayerConnections[other] = nil
+		end
 		if activeHighlights[other] ~= nil then
 			activeHighlights[other]:Destroy()
 			activeHighlights[other] = nil

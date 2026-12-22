@@ -53,7 +53,7 @@ end
 
 local function sendAmmoState(player: Player, state: PlayerCombatState)
 	local remotes = remotesRef
-	if remotes == nil then
+	if remotes == nil or player.Parent ~= Players then
 		return
 	end
 	local def = WeaponConfig.Get(state.weaponId)
@@ -86,7 +86,7 @@ local function startReload(player: Player, state: PlayerCombatState)
 	task.spawn(function()
 		task.wait(def.ReloadTime)
 		local current = states[player]
-		if current == nil or current.reloadToken ~= token then
+		if current == nil or player.Parent ~= Players or current.reloadToken ~= token then
 			return
 		end
 		current.isReloading = false
@@ -183,7 +183,7 @@ local function buildRaycastParams(shooter: Player, shooterChar: Model, shooterCo
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = excludeList
-	params.RespectCanCollide = true
+	params.RespectCanCollide = false
 	return params
 end
 
@@ -215,6 +215,10 @@ local function onFireRequest(player: Player, origin: any, direction: any, weapon
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local head = character:FindFirstChild("Head")
 	if humanoid == nil or humanoid.Health <= 0 or head == nil or not head:IsA("BasePart") then
+		return
+	end
+
+	if not countryServiceRef.IsConfirmed(player) then
 		return
 	end
 
@@ -267,7 +271,7 @@ local function onFireRequest(player: Player, origin: any, direction: any, weapon
 	end
 
 	local hitInstance = result.Instance
-	if hitInstance == nil or not hitInstance.CanCollide then
+	if hitInstance == nil then
 		return
 	end
 
@@ -434,7 +438,11 @@ function CombatService.Init(
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
+		local leavingUserId = player.UserId
 		states[player] = nil
+		for _, otherState in states do
+			otherState.killHistory[leavingUserId] = nil
+		end
 	end)
 
 	for _, existing in Players:GetPlayers() do

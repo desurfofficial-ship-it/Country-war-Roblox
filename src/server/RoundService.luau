@@ -43,6 +43,7 @@ local roundRobinSpawnIndex = 1
 
 local deathConnections: { [Player]: RBXScriptConnection } = {}
 local charConnections: { [Player]: RBXScriptConnection } = {}
+local countryAttrConnections: { [Player]: RBXScriptConnection } = {}
 local respawnPending: { [Player]: boolean } = {}
 
 local function countMapKeys(tbl: { [any]: boolean }): number
@@ -120,7 +121,7 @@ end
 
 local function attachOverheadBadge(character: Model, player: Player)
 	local head = character:WaitForChild("Head", 3)
-	if head == nil or not head:IsA("BasePart") then
+	if head == nil or not head:IsA("BasePart") or character.Parent == nil or player.Parent ~= Players then
 		return
 	end
 
@@ -189,6 +190,9 @@ local function spawnPlayer(player: Player)
 
 	local spawnPad = pickSafeSpawnPad(player)
 	player:LoadCharacter()
+	if player.Parent ~= Players then
+		return
+	end
 
 	local char = player.Character
 	if char == nil then
@@ -197,6 +201,9 @@ local function spawnPlayer(player: Player)
 
 	if spawnPad ~= nil then
 		local root = char:WaitForChild("HumanoidRootPart", 3)
+		if player.Parent ~= Players or player.Character ~= char then
+			return
+		end
 		if root ~= nil and root:IsA("BasePart") then
 			char:PivotTo(spawnPad.CFrame + Vector3.new(0, 3.5, 0))
 		end
@@ -242,6 +249,9 @@ local function bindCharacter(player: Player, character: Model)
 	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 3)
+	if player.Parent ~= Players or player.Character ~= character then
+		return
+	end
 	if humanoid ~= nil and humanoid:IsA("Humanoid") then
 		deathConnections[player] = humanoid.Died:Connect(function()
 			scheduleRespawn(player)
@@ -332,8 +342,10 @@ local function finishRound()
 	local peakCountries = countMapKeys(activeCountriesInRound)
 
 	local bonusAwarded = false
+	local isPrivate = game.PrivateServerId ~= ""
 	if
-		topCountry ~= nil
+		not isPrivate
+		and topCountry ~= nil
 		and topPoints > 0
 		and peakPlayers >= MIN_PLAYERS_FOR_BONUS
 		and peakCountries >= MIN_COUNTRIES_FOR_BONUS
@@ -385,20 +397,24 @@ function RoundService.Init(
 
 	Players.CharacterAutoLoads = false
 
-	Players.PlayerAdded:Connect(function(player: Player)
+	local function hookPlayer(player: Player)
 		charConnections[player] = player.CharacterAdded:Connect(function(char: Model)
 			bindCharacter(player, char)
 		end)
-		player:GetAttributeChangedSignal("Country"):Connect(function()
+		countryAttrConnections[player] = player:GetAttributeChangedSignal("Country"):Connect(function()
 			trackActiveParticipant(player)
 			broadcastRoundState()
 		end)
 		task.spawn(function()
 			task.wait(0.25)
-			spawnPlayer(player)
-			broadcastRoundState()
+			if player.Parent == Players then
+				spawnPlayer(player)
+				broadcastRoundState()
+			end
 		end)
-	end)
+	end
+
+	Players.PlayerAdded:Connect(hookPlayer)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		if deathConnections[player] ~= nil then
@@ -409,15 +425,16 @@ function RoundService.Init(
 			charConnections[player]:Disconnect()
 			charConnections[player] = nil
 		end
+		if countryAttrConnections[player] ~= nil then
+			countryAttrConnections[player]:Disconnect()
+			countryAttrConnections[player] = nil
+		end
 		respawnPending[player] = nil
 		broadcastRoundState()
 	end)
 
 	for _, existing in Players:GetPlayers() do
-		charConnections[existing] = existing.CharacterAdded:Connect(function(char: Model)
-			bindCharacter(existing, char)
-		end)
-		task.spawn(spawnPlayer, existing)
+		hookPlayer(existing)
 	end
 
 	-- Main continuous 5m round -> 15s intermission -> instant restart loop.

@@ -69,6 +69,7 @@ local function createDummy(parent: Instance, index: number, position: Vector3, l
 		false
 	)
 	root.Transparency = 1
+	root.CanQuery = false
 
 	local torso = makePart(
 		model,
@@ -163,6 +164,8 @@ local function createDummy(parent: Instance, index: number, position: Vector3, l
 	humanoid.WalkSpeed = 0
 	humanoid.JumpPower = 0
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.BreakJointsOnDeath = false
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	humanoid.Parent = model
 
 	model.PrimaryPart = root
@@ -171,7 +174,7 @@ local function createDummy(parent: Instance, index: number, position: Vector3, l
 	model:SetAttribute("SpawnZ", position.Z)
 
 	-- Small ground plinth underneath dummy so placement reads cleanly.
-	makePart(
+	local dummyPad = makePart(
 		parent,
 		"DummyPad_" .. tostring(index),
 		Vector3.new(5, 0.35, 5),
@@ -180,6 +183,7 @@ local function createDummy(parent: Instance, index: number, position: Vector3, l
 		Enum.Material.SmoothPlastic,
 		false
 	)
+	dummyPad.CanQuery = false
 
 	torso.Color = Color3.fromRGB(204, 132, 48)
 	model.Parent = parent
@@ -280,6 +284,20 @@ end
 function GreyboxMapBuilder.Build(): MapRefs
 	configureLighting()
 
+	-- Prevent Z-fighting with a default Studio Baseplate while keeping it below as a safety floor.
+	local defaultBaseplate = Workspace:FindFirstChild("Baseplate")
+	if defaultBaseplate ~= nil and defaultBaseplate:IsA("BasePart") then
+		if defaultBaseplate.Position.Y + (defaultBaseplate.Size.Y * 0.5) >= -0.05 then
+			defaultBaseplate.CFrame = defaultBaseplate.CFrame - Vector3.new(0, 2, 0)
+		end
+	end
+
+	-- Remove default template SpawnLocation so it does not clip into the center pedestal.
+	local defaultSpawn = Workspace:FindFirstChild("SpawnLocation")
+	if defaultSpawn ~= nil and defaultSpawn:IsA("SpawnLocation") then
+		defaultSpawn:Destroy()
+	end
+
 	local existing = Workspace:FindFirstChild(ARENA_NAME)
 	if existing ~= nil then
 		existing:Destroy()
@@ -310,8 +328,10 @@ function GreyboxMapBuilder.Build(): MapRefs
 	makePart(geometry, "ArenaFloor", Vector3.new(220, 2, 220), CFrame.new(0, -1, 0), floorColor, Enum.Material.Concrete, true)
 
 	-- Subtle lane inlay lines on the ground for clear spatial orientation.
-	makePart(geometry, "CenterStripeX", Vector3.new(180, 0.08, 2), CFrame.new(0, 0.04, 0), Color3.fromRGB(138, 144, 152), Enum.Material.SmoothPlastic, false)
-	makePart(geometry, "CenterStripeZ", Vector3.new(2, 0.08, 180), CFrame.new(0, 0.04, 0), Color3.fromRGB(138, 144, 152), Enum.Material.SmoothPlastic, false)
+	local stripeX = makePart(geometry, "CenterStripeX", Vector3.new(180, 0.08, 2), CFrame.new(0, 0.04, 0), Color3.fromRGB(138, 144, 152), Enum.Material.SmoothPlastic, false)
+	stripeX.CanQuery = false
+	local stripeZ = makePart(geometry, "CenterStripeZ", Vector3.new(2, 0.08, 180), CFrame.new(0, 0.04, 0), Color3.fromRGB(138, 144, 152), Enum.Material.SmoothPlastic, false)
+	stripeZ.CanQuery = false
 
 	-- Perimeter walls enclosing 220 x 220.
 	makePart(geometry, "WallNorth", Vector3.new(224, 20, 4), CFrame.new(0, 10, -110), wallColor, Enum.Material.Concrete, true)
@@ -403,6 +423,7 @@ function GreyboxMapBuilder.Build(): MapRefs
 			Enum.Material.SmoothPlastic,
 			false
 		)
+		pad.CanQuery = false
 		pad:SetAttribute("SpawnIndex", idx)
 		table.insert(spawns, pad)
 	end

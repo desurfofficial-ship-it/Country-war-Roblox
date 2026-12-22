@@ -184,7 +184,7 @@ local function buildLocalRaycastParams(): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = exclude
-	params.RespectCanCollide = true
+	params.RespectCanCollide = false
 	return params
 end
 
@@ -290,7 +290,7 @@ function CombatClient.IsEnemyNearCrosshair(maxRange: number, coneDegrees: number
 					local torso = dummy:FindFirstChild("Torso") or dummy:FindFirstChild("Head")
 					if torso ~= nil and torso:IsA("BasePart") then
 						local offset = torso.Position - camPos
-						if offset.Magnitude <= maxRange and camLook:Dot(offset.Unit) >= minDot then
+						if offset.Magnitude > 0.001 and offset.Magnitude <= maxRange and camLook:Dot(offset.Unit) >= minDot then
 							return true
 						end
 					end
@@ -304,7 +304,7 @@ function CombatClient.IsEnemyNearCrosshair(maxRange: number, coneDegrees: number
 			local torso = other.Character:FindFirstChild("HumanoidRootPart") or other.Character:FindFirstChild("Head")
 			if torso ~= nil and torso:IsA("BasePart") then
 				local offset = torso.Position - camPos
-				if offset.Magnitude <= maxRange and camLook:Dot(offset.Unit) >= minDot then
+				if offset.Magnitude > 0.001 and offset.Magnitude <= maxRange and camLook:Dot(offset.Unit) >= minDot then
 					return true
 				end
 			end

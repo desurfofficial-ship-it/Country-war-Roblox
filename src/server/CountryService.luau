@@ -96,7 +96,7 @@ local function loadPlayerProfile(player: Player)
 
 	confirmedByPlayer[player] = false
 	detectedByPlayer[player] = validDetected
-	player:SetAttribute("Country", validDetected or "")
+	player:SetAttribute("Country", "")
 	player:SetAttribute("CountryConfirmed", false)
 
 	remotes.CountryPrompt:FireClient(player, {
