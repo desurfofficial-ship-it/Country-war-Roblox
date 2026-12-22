@@ -1,0 +1,6 @@
+{
+  "name": "country-war-roblox-mvp",
+  "description": "Rojo-ready Roblox Country vs. Country Hitscan Shooter v1 MVP repository, greybox arena blueprint, and Luau code inspector.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
