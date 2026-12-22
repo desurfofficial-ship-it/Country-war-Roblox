@@ -1,75 +1,61 @@
 --!strict
 
-export type CountryEntry = {
+export type ContinentEntry = {
 	Code: string,
 	Name: string,
-	FlagAssetId: string,
+	TeamColor: Color3,
+	IconAssetId: string,
 }
 
 local CountryData = {}
 
--- Replace FlagAssetId = "" with your uploaded Roblox Decal/Image asset ID (e.g. "rbxassetid://<ASSET_ID>").
--- Whenever FlagAssetId is "", UI elements cleanly fall back to text badges like "[GH]".
+CountryData.Order = { "NA", "SA", "EU", "AS", "AF", "OC" }
+
+-- Replace IconAssetId = "" with your uploaded Roblox Decal/Image asset ID (e.g. "rbxassetid://<ASSET_ID>").
+-- Whenever IconAssetId is "", UI elements cleanly fall back to text badges like "[NA]".
 CountryData.Entries = {
-	US = { Code = "US", Name = "United States", FlagAssetId = "" },
-	GH = { Code = "GH", Name = "Ghana", FlagAssetId = "" },
-	NG = { Code = "NG", Name = "Nigeria", FlagAssetId = "" },
-	GB = { Code = "GB", Name = "United Kingdom", FlagAssetId = "" },
-	BR = { Code = "BR", Name = "Brazil", FlagAssetId = "" },
-	PH = { Code = "PH", Name = "Philippines", FlagAssetId = "" },
-	ID = { Code = "ID", Name = "Indonesia", FlagAssetId = "" },
-	DE = { Code = "DE", Name = "Germany", FlagAssetId = "" },
-	FR = { Code = "FR", Name = "France", FlagAssetId = "" },
-	IN = { Code = "IN", Name = "India", FlagAssetId = "" },
-	MX = { Code = "MX", Name = "Mexico", FlagAssetId = "" },
-	CA = { Code = "CA", Name = "Canada", FlagAssetId = "" },
-	JP = { Code = "JP", Name = "Japan", FlagAssetId = "" },
-	KR = { Code = "KR", Name = "South Korea", FlagAssetId = "" },
-	ZA = { Code = "ZA", Name = "South Africa", FlagAssetId = "" },
-	KE = { Code = "KE", Name = "Kenya", FlagAssetId = "" },
-	EG = { Code = "EG", Name = "Egypt", FlagAssetId = "" },
-	AU = { Code = "AU", Name = "Australia", FlagAssetId = "" },
-	ES = { Code = "ES", Name = "Spain", FlagAssetId = "" },
-	IT = { Code = "IT", Name = "Italy", FlagAssetId = "" },
-	TR = { Code = "TR", Name = "Turkey", FlagAssetId = "" },
-	PL = { Code = "PL", Name = "Poland", FlagAssetId = "" },
-	AR = { Code = "AR", Name = "Argentina", FlagAssetId = "" },
-	CO = { Code = "CO", Name = "Colombia", FlagAssetId = "" },
-	CL = { Code = "CL", Name = "Chile", FlagAssetId = "" },
-	PE = { Code = "PE", Name = "Peru", FlagAssetId = "" },
-	MY = { Code = "MY", Name = "Malaysia", FlagAssetId = "" },
-	SG = { Code = "SG", Name = "Singapore", FlagAssetId = "" },
-	TH = { Code = "TH", Name = "Thailand", FlagAssetId = "" },
-	VN = { Code = "VN", Name = "Vietnam", FlagAssetId = "" },
-	PK = { Code = "PK", Name = "Pakistan", FlagAssetId = "" },
-	BD = { Code = "BD", Name = "Bangladesh", FlagAssetId = "" },
-	NL = { Code = "NL", Name = "Netherlands", FlagAssetId = "" },
-	SE = { Code = "SE", Name = "Sweden", FlagAssetId = "" },
-	NO = { Code = "NO", Name = "Norway", FlagAssetId = "" },
-	DK = { Code = "DK", Name = "Denmark", FlagAssetId = "" },
-	FI = { Code = "FI", Name = "Finland", FlagAssetId = "" },
-	CH = { Code = "CH", Name = "Switzerland", FlagAssetId = "" },
-	AT = { Code = "AT", Name = "Austria", FlagAssetId = "" },
-	BE = { Code = "BE", Name = "Belgium", FlagAssetId = "" },
-	PT = { Code = "PT", Name = "Portugal", FlagAssetId = "" },
-	GR = { Code = "GR", Name = "Greece", FlagAssetId = "" },
-	CZ = { Code = "CZ", Name = "Czechia", FlagAssetId = "" },
-	RO = { Code = "RO", Name = "Romania", FlagAssetId = "" },
-	HU = { Code = "HU", Name = "Hungary", FlagAssetId = "" },
-	UA = { Code = "UA", Name = "Ukraine", FlagAssetId = "" },
-	IE = { Code = "IE", Name = "Ireland", FlagAssetId = "" },
-	NZ = { Code = "NZ", Name = "New Zealand", FlagAssetId = "" },
-	SA = { Code = "SA", Name = "Saudi Arabia", FlagAssetId = "" },
-	AE = { Code = "AE", Name = "United Arab Emirates", FlagAssetId = "" },
-	MA = { Code = "MA", Name = "Morocco", FlagAssetId = "" },
-	TZ = { Code = "TZ", Name = "Tanzania", FlagAssetId = "" },
-	UG = { Code = "UG", Name = "Uganda", FlagAssetId = "" },
-	SN = { Code = "SN", Name = "Senegal", FlagAssetId = "" },
-} :: { [string]: CountryEntry }
+	NA = { Code = "NA", Name = "North America", TeamColor = Color3.fromRGB(59, 130, 246), IconAssetId = "" },
+	SA = { Code = "SA", Name = "South America", TeamColor = Color3.fromRGB(34, 197, 94), IconAssetId = "" },
+	EU = { Code = "EU", Name = "Europe", TeamColor = Color3.fromRGB(129, 140, 248), IconAssetId = "" },
+	AS = { Code = "AS", Name = "Asia", TeamColor = Color3.fromRGB(234, 179, 8), IconAssetId = "" },
+	AF = { Code = "AF", Name = "Africa", TeamColor = Color3.fromRGB(249, 115, 22), IconAssetId = "" },
+	OC = { Code = "OC", Name = "Oceania", TeamColor = Color3.fromRGB(20, 184, 166), IconAssetId = "" },
+} :: { [string]: ContinentEntry }
 
-CountryData.DEFAULT_FALLBACK_CODE = "US"
+-- ISO 3166-1 alpha-2 country code -> Continent code mapping for LocalizationService auto-detection.
+CountryData.IsoToContinent = {
+	-- North America (NA)
+	US = "NA", CA = "NA", MX = "NA", GT = "NA", CR = "NA",
+	PA = "NA", JM = "NA", DO = "NA", PR = "NA", CU = "NA",
+	HN = "NA", SV = "NA", NI = "NA", TT = "NA", BS = "NA",
+	-- South America (SA)
+	BR = "SA", AR = "SA", CO = "SA", CL = "SA", PE = "SA",
+	VE = "SA", EC = "SA", UY = "SA", PY = "SA", BO = "SA",
+	GY = "SA", SR = "SA",
+	-- Europe (EU)
+	GB = "EU", FR = "EU", DE = "EU", ES = "EU", IT = "EU",
+	PL = "EU", NL = "EU", BE = "EU", SE = "EU", NO = "EU",
+	DK = "EU", FI = "EU", PT = "EU", IE = "EU", CH = "EU",
+	AT = "EU", CZ = "EU", RO = "EU", HU = "EU", GR = "EU",
+	UA = "EU", RU = "EU", BG = "EU", HR = "EU", RS = "EU",
+	SK = "EU",
+	-- Asia (AS)
+	PH = "AS", ID = "AS", IN = "AS", JP = "AS", KR = "AS",
+	CN = "AS", TW = "AS", HK = "AS", SG = "AS", MY = "AS",
+	TH = "AS", VN = "AS", PK = "AS", BD = "AS", SA = "AS",
+	AE = "AS", TR = "AS", IL = "AS", IQ = "AS", IR = "AS",
+	KZ = "AS", NP = "AS", LK = "AS", MM = "AS", KH = "AS",
+	-- Africa (AF)
+	GH = "AF", NG = "AF", ZA = "AF", KE = "AF", EG = "AF",
+	MA = "AF", DZ = "AF", TN = "AF", ET = "AF", TZ = "AF",
+	UG = "AF", CM = "AF", CI = "AF", SN = "AF", ZW = "AF",
+	ZM = "AF", AO = "AF", RW = "AF", SD = "AF", LY = "AF",
+	-- Oceania (OC)
+	AU = "OC", NZ = "OC", FJ = "OC", PG = "OC", WS = "OC",
+	TO = "OC",
+} :: { [string]: string }
 
-local cachedSortedList: { CountryEntry }? = nil
+local cachedList: { ContinentEntry }? = nil
 
 function CountryData.NormalizeCode(rawCode: any): string?
 	if typeof(rawCode) ~= "string" then
@@ -82,11 +68,19 @@ function CountryData.NormalizeCode(rawCode: any): string?
 	return nil
 end
 
+function CountryData.getContinentForIso(isoCode: string): string?
+	if typeof(isoCode) ~= "string" then
+		return nil
+	end
+	local trimmed = string.upper(string.gsub(isoCode, "%s+", ""))
+	return CountryData.IsoToContinent[trimmed]
+end
+
 function CountryData.IsValid(rawCode: any): boolean
 	return CountryData.NormalizeCode(rawCode) ~= nil
 end
 
-function CountryData.Get(rawCode: any): CountryEntry?
+function CountryData.Get(rawCode: any): ContinentEntry?
 	local normalized = CountryData.NormalizeCode(rawCode)
 	if normalized == nil then
 		return nil
@@ -102,29 +96,36 @@ function CountryData.GetBadgeText(rawCode: any): string
 	return "[??]"
 end
 
-function CountryData.GetFlagAssetId(rawCode: any): string
+function CountryData.GetIconAssetId(rawCode: any): string
 	local entry = CountryData.Get(rawCode)
 	if entry ~= nil then
-		return entry.FlagAssetId
+		return entry.IconAssetId
 	end
 	return ""
 end
 
-function CountryData.GetSortedList(): { CountryEntry }
-	if cachedSortedList ~= nil then
-		return cachedSortedList
+function CountryData.GetTeamColor(rawCode: any): Color3
+	local entry = CountryData.Get(rawCode)
+	if entry ~= nil then
+		return entry.TeamColor
+	end
+	return Color3.fromRGB(148, 163, 184)
+end
+
+function CountryData.GetSortedList(): { ContinentEntry }
+	if cachedList ~= nil then
+		return cachedList
 	end
 
-	local list: { CountryEntry } = {}
-	for _, entry in CountryData.Entries do
-		table.insert(list, entry)
+	local list: { ContinentEntry } = {}
+	for _, code in CountryData.Order do
+		local entry = CountryData.Entries[code]
+		if entry ~= nil then
+			table.insert(list, entry)
+		end
 	end
 
-	table.sort(list, function(a: CountryEntry, b: CountryEntry): boolean
-		return a.Name < b.Name
-	end)
-
-	cachedSortedList = list
+	cachedList = list
 	return list
 end
 

@@ -137,20 +137,36 @@ export function checkLuauBlockBalance(source: string): BlockBalanceResult {
   let inTypeContext = false;
   let pendingIfExprStack: boolean[] = [];
 
-  // Track statement vs expression `if` using a simpler line-aware regex check:
-  // In Luau, expression `if cond then a else b` does NOT have `end` and sits after `=`, `(`, `,`, `return`, `or`, `and`, etc.
+  // Track statement vs expression `if` across lines:
+  // In Luau, expression `if cond then a else b` does NOT have `end` and follows `=`, `(`, `,`, `{`, `return`, `and`, `or`, `then`, or `else`.
   const lines = cleaned.split('\n');
+  let lastNonWsChar = '';
+  let lastWord = '';
+  let lastWordEndPos = -1;
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx];
     const words = [...line.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\b/g)];
+    let cursor = 0;
     for (let wi = 0; wi < words.length; wi++) {
       const w = words[wi][1];
       const pos = words[wi].index ?? 0;
-      const before = line.slice(0, pos).trimEnd();
-      const prevChar = before[before.length - 1] ?? '';
+      const between = line.slice(cursor, pos).trim();
+      if (between.length > 0) {
+        lastNonWsChar = between[between.length - 1];
+        lastWord = '';
+      }
+      const beforeOnLine = line.slice(0, pos).trimEnd();
+      const prevChar = beforeOnLine.length > 0 ? beforeOnLine[beforeOnLine.length - 1] : lastNonWsChar;
+      const prevTokenIsExprLead =
+        (beforeOnLine.length > 0 && /\b(return|and|or|then|else)$/.test(beforeOnLine)) ||
+        (beforeOnLine.length === 0 && lastWordEndPos >= 0 && /^(return|and|or)$/.test(lastWord));
 
       if (w === 'type' && wi === 0) {
         inTypeContext = true;
+        cursor = pos + w.length;
+        lastWord = w;
+        lastWordEndPos = cursor;
+        lastNonWsChar = w[w.length - 1];
         continue;
       }
       if (inTypeContext) {
@@ -158,6 +174,10 @@ export function checkLuauBlockBalance(source: string): BlockBalanceResult {
         if (wi === 0 && !['export', 'type'].includes(w)) {
           inTypeContext = false;
         } else {
+          cursor = pos + w.length;
+          lastWord = w;
+          lastWordEndPos = cursor;
+          lastNonWsChar = w[w.length - 1];
           continue;
         }
       }
@@ -170,13 +190,12 @@ export function checkLuauBlockBalance(source: string): BlockBalanceResult {
       } else if (w === 'repeat') {
         stack.push('repeat');
       } else if (w === 'if') {
-        // Expression `if ... then ... else ...` is preceded by assignment/call/operator/return/comma.
         const isExpr =
           prevChar === '=' ||
           prevChar === '(' ||
           prevChar === ',' ||
           prevChar === '{' ||
-          /\b(return|and|or|then|else)$/.test(before);
+          prevTokenIsExprLead;
         pendingIfExprStack.push(isExpr);
         if (!isExpr) {
           stack.push('if');
@@ -192,6 +211,17 @@ export function checkLuauBlockBalance(source: string): BlockBalanceResult {
           errors.push(`Line ${lineIdx + 1}: unexpected 'end' (top='${top ?? 'none'}')`);
         }
       }
+
+      cursor = pos + w.length;
+      lastWord = w;
+      lastWordEndPos = cursor;
+      lastNonWsChar = w[w.length - 1];
+    }
+    const tail = line.slice(cursor).trim();
+    if (tail.length > 0) {
+      lastNonWsChar = tail[tail.length - 1];
+      lastWord = '';
+      lastWordEndPos = -1;
     }
     if (pendingIfExprStack.length > 0) {
       pendingIfExprStack = [];
@@ -237,9 +267,16 @@ export function findAlwaysOnTopTrue(source: string): boolean {
   return /AlwaysOnTop\s*=\s*true/.test(stripLuauStringsAndComments(source));
 }
 
-export function countCountryEntries(countryDataSource: string): number {
-  const matches = countryDataSource.match(/^\s*[A-Z]{2}\s*=\s*\{\s*Code\s*=\s*"[A-Z]{2}"/gm) ?? [];
+export function countContinentEntries(countryDataSource: string): number {
+  const matches = countryDataSource.match(/^\s*(?:NA|SA|EU|AS|AF|OC)\s*=\s*\{\s*Code\s*=\s*"(?:NA|SA|EU|AS|AF|OC)"/gm) ?? [];
   return matches.length;
+}
+
+export function countIsoMappings(countryDataSource: string): number {
+  const blockMatch = countryDataSource.match(/CountryData\.IsoToContinent\s*=\s*\{([\s\S]*?)\}/);
+  if (!blockMatch) return 0;
+  const pairs = blockMatch[1].match(/\b[A-Z]{2}\s*=\s*"(?:NA|SA|EU|AS|AF|OC)"/g) ?? [];
+  return pairs.length;
 }
 
 export function runRepositoryAudit(files: RepoFile[]): AuditCheck[] {
@@ -322,9 +359,11 @@ export function runRepositoryAudit(files: RepoFile[]): AuditCheck[] {
     .filter((f) => !f.content.startsWith('--!strict'))
     .map((f) => f.path);
 
-  // 8. CountryData allowlist size
-  const countryFile = files.find((f) => f.path === 'src/shared/CountryData.luau');
-  const countryCount = countryFile ? countCountryEntries(countryFile.content) : 0;
+  // 8. 6-Continent roster & ISO lookup coverage
+  const countryFile = files.find((f) => f.path === 'src/shared/CountryData.luau')?.content ?? '';
+  const continentCount = countContinentEntries(countryFile);
+  const isoCount = countIsoMappings(countryFile);
+  const hasIsoHelper = countryFile.includes('function CountryData.getContinentForIso');
 
   // 9. Exact weapon config & key MVP markers
   const weaponFile = files.find((f) => f.path === 'src/shared/WeaponConfig.luau')?.content ?? '';
@@ -338,6 +377,9 @@ export function runRepositoryAudit(files: RepoFile[]): AuditCheck[] {
 
   const leaderboardFile = files.find((f) => f.path === 'src/server/LeaderboardService.luau')?.content ?? '';
   const hasBatchedLeaderboard =
+    leaderboardFile.includes('ContinentWar_Weekly_%s') &&
+    leaderboardFile.includes('MAX_CONTINENTS = 6') &&
+    leaderboardFile.includes('GetSortedAsync(false, MAX_CONTINENTS)') &&
     leaderboardFile.includes('FLUSH_INTERVAL_SECONDS = 60') &&
     leaderboardFile.includes('READ_INTERVAL_SECONDS = 90') &&
     leaderboardFile.includes('BindToClose') &&
@@ -382,7 +424,7 @@ export function runRepositoryAudit(files: RepoFile[]): AuditCheck[] {
       id: 'no-fake-assets',
       label: 'No invented rbxassetid:// IDs',
       status: assetHits.length === 0 ? 'pass' : 'fail',
-      detail: assetHits.length === 0 ? 'Clean "" placeholders with [CC] fallback text' : assetHits.join(' | '),
+      detail: assetHits.length === 0 ? 'Clean "" placeholders with [CODE] fallback text' : assetHits.join(' | '),
     },
     {
       id: 'no-always-on-top',
@@ -391,10 +433,10 @@ export function runRepositoryAudit(files: RepoFile[]): AuditCheck[] {
       detail: aotHits.length === 0 ? 'All billboards use AlwaysOnTop = false (MaxDistance = 85)' : aotHits.join(', '),
     },
     {
-      id: 'country-count',
-      label: 'Country allowlist coverage',
-      status: countryCount >= 50 ? 'pass' : 'fail',
-      detail: `${countryCount} ISO 3166-1 alpha-2 entries loaded`,
+      id: 'continent-roster',
+      label: '6-continent roster & ISO lookup',
+      status: continentCount === 6 && isoCount >= 100 && hasIsoHelper ? 'pass' : 'fail',
+      detail: `${continentCount} continents · ${isoCount} ISO codes mapped via getContinentForIso`,
     },
     {
       id: 'weapon-stats',
@@ -404,9 +446,9 @@ export function runRepositoryAudit(files: RepoFile[]): AuditCheck[] {
     },
     {
       id: 'batched-leaderboard',
-      label: 'Batched weekly OrderedDataStore',
+      label: 'Batched weekly continent leaderboard',
       status: hasBatchedLeaderboard && usesUnreliableTracer ? 'pass' : 'fail',
-      detail: '60s flush, BindToClose, 90s read, private server guard, UnreliableRemoteEvent tracers',
+      detail: 'ContinentWar_Weekly_YYYY_WXX · top 6 · 60s flush · BindToClose · 90s read · UnreliableRemoteEvent tracers',
     },
   ];
 }

@@ -19,7 +19,7 @@ export const REPO_FILES: RepoFile[] = [
   {
     path: 'README.md',
     category: 'docs',
-    summary: 'PC setup checklist: Rojo serve, Studio API Services, flags, testing, and publish.',
+    summary: 'PC setup checklist: Rojo serve, Studio API Services, 6 continent emblems, testing, and publish.',
     content: readmeMd,
   },
   {
@@ -31,7 +31,7 @@ export const REPO_FILES: RepoFile[] = [
   {
     path: 'src/shared/CountryData.luau',
     category: 'shared',
-    summary: '54 ISO 3166-1 alpha-2 country entries with empty FlagAssetId placeholders and [CC] fallback helper.',
+    summary: '6 continent factions with TeamColor, IconAssetId placeholders, and 104-code ISO-to-Continent lookup.',
     content: countryDataLuau,
   },
   {
@@ -49,19 +49,19 @@ export const REPO_FILES: RepoFile[] = [
   {
     path: 'src/server/Main.server.luau',
     category: 'server',
-    summary: 'Server bootstrap wiring remotes, map builder, country, leaderboard, combat, and rounds.',
+    summary: 'Server bootstrap wiring remotes, map builder, continent, leaderboard, combat, and rounds.',
     content: mainServerLuau,
   },
   {
     path: 'src/server/CountryService.luau',
     category: 'server',
-    summary: 'PlayerProfiles_v1 DataStore loader, LocalizationService auto-detect, and one-time permanent lock.',
+    summary: 'PlayerProfiles_v1 loader, ISO-to-Continent auto-detect, legacy profile re-prompt, and permanent lock.',
     content: countryServiceLuau,
   },
   {
     path: 'src/server/LeaderboardService.luau',
     category: 'server',
-    summary: 'Weekly OrderedDataStore with 60s batched flushes, BindToClose safety, 90s reads, and private-server skip.',
+    summary: 'ContinentWar_Weekly OrderedDataStore (top 6) with 60s flushes, BindToClose safety, and 90s reads.',
     content: leaderboardServiceLuau,
   },
   {
@@ -79,7 +79,7 @@ export const REPO_FILES: RepoFile[] = [
   {
     path: 'src/server/GreyboxMapBuilder.luau',
     category: 'server',
-    summary: 'Procedural symmetrical arena, central landmark, 10 spawns, 3 dummies, and world SurfaceGui leaderboard.',
+    summary: 'Procedural symmetrical arena, central landmark, 10 spawns, 3 dummies, and 6-continent SurfaceGui board.',
     content: greyboxMapBuilderLuau,
   },
   {
@@ -103,10 +103,19 @@ export const REPO_FILES: RepoFile[] = [
   {
     path: 'src/client/HudClient.luau',
     category: 'client',
-    summary: 'Crosshair, hitmarker, killfeed, Top 10 drawer, Confirm Country modal, weapon picker, and occluded outlines.',
+    summary: '6-continent card picker modal, crosshair, killfeed, Continent standings drawer, and occluded outlines.',
     content: hudClientLuau,
   },
 ];
+
+export const CONTINENT_TABLE = [
+  { code: 'NA', name: 'North America', color: '#3b82f6', rgb: '59, 130, 246', isoCount: 15 },
+  { code: 'SA', name: 'South America', color: '#22c55e', rgb: '34, 197, 94', isoCount: 12 },
+  { code: 'EU', name: 'Europe', color: '#818cf8', rgb: '129, 140, 248', isoCount: 26 },
+  { code: 'AS', name: 'Asia', color: '#eab308', rgb: '234, 179, 8', isoCount: 25 },
+  { code: 'AF', name: 'Africa', color: '#f97316', rgb: '249, 115, 22', isoCount: 20 },
+  { code: 'OC', name: 'Oceania', color: '#14b8a6', rgb: '20, 184, 166', isoCount: 6 },
+] as const;
 
 export const WEAPON_TABLE = [
   { id: 'AR', role: 'Default', body: 24, head: 36, rate: '0.11s', mag: 30, reload: '1.6s', range: '250 st' },

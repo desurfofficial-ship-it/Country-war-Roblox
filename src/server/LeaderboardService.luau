@@ -14,6 +14,7 @@ export type LeaderboardEntry = {
 
 local FLUSH_INTERVAL_SECONDS = 60
 local READ_INTERVAL_SECONDS = 90
+local MAX_CONTINENTS = 6
 
 local LeaderboardService = {}
 
@@ -21,14 +22,14 @@ local remotesRef: RemoteSetup.Remotes? = nil
 local orderedStore: OrderedDataStore? = nil
 local currentWeekKey = ""
 local pendingCountryDeltas: { [string]: number } = {}
-local cachedTop10: { LeaderboardEntry } = {}
+local cachedTop6: { LeaderboardEntry } = {}
 local worldRows: { TextLabel } = {}
 local worldSubtitle: TextLabel? = nil
 local initialized = false
 local isPrivateServer = false
 
 local function computeWeekKey(): string
-	return string.format("CountryWar_Weekly_%s", os.date("!%Y_W%W") :: string)
+	return string.format("ContinentWar_Weekly_%s", os.date("!%Y_W%W") :: string)
 end
 
 local function ensureOrderedStore(): OrderedDataStore?
@@ -54,27 +55,29 @@ local function updateWorldBoard()
 		worldSubtitle.Text = currentWeekKey .. statusSuffix
 	end
 
-	for i = 1, 10 do
+	for i = 1, MAX_CONTINENTS do
 		local label = worldRows[i]
 		if label ~= nil then
-			local entry = cachedTop10[i]
+			local entry = cachedTop6[i]
 			if entry ~= nil then
 				local badge = CountryData.GetBadgeText(entry.code)
-				label.Text = string.format("  %02d. %-6s %8d", i, badge, entry.score)
-				label.TextColor3 = Color3.fromRGB(235, 240, 248)
+				local info = CountryData.Get(entry.code)
+				local name = if info ~= nil then info.Name else entry.code
+				label.Text = string.format("  %d. %-4s %-13s %6d", i, badge, name, entry.score)
+				label.TextColor3 = CountryData.GetTeamColor(entry.code)
 			else
-				label.Text = string.format("  %02d. ---           0", i)
+				label.Text = string.format("  %d. [??] —                  0", i)
 				label.TextColor3 = Color3.fromRGB(130, 140, 158)
 			end
 		end
 	end
 end
 
-local function broadcastTop10()
+local function broadcastTop6()
 	updateWorldBoard()
 	local remotes = remotesRef
 	if remotes ~= nil then
-		remotes.LeaderboardUpdate:FireAllClients(cachedTop10, currentWeekKey)
+		remotes.LeaderboardUpdate:FireAllClients(cachedTop6, currentWeekKey)
 	end
 end
 
@@ -132,19 +135,19 @@ function LeaderboardService.FlushPending()
 	end
 end
 
-function LeaderboardService.RefreshTop10()
+function LeaderboardService.RefreshTop6()
 	local store = ensureOrderedStore()
 	if store == nil then
-		broadcastTop10()
+		broadcastTop6()
 		return
 	end
 
 	local ok, pagesOrErr = pcall(function(): DataStorePages
-		return store:GetSortedAsync(false, 10)
+		return store:GetSortedAsync(false, MAX_CONTINENTS)
 	end)
 	if not ok then
 		warn("[LeaderboardService] GetSortedAsync failed:", pagesOrErr)
-		broadcastTop10()
+		broadcastTop6()
 		return
 	end
 
@@ -153,13 +156,18 @@ function LeaderboardService.RefreshTop10()
 	end)
 	if not pageOk or typeof(items) ~= "table" then
 		warn("[LeaderboardService] GetCurrentPage failed:", items)
-		broadcastTop10()
+		broadcastTop6()
 		return
 	end
 
 	local top: { LeaderboardEntry } = {}
 	for _, item in items do
-		if typeof(item) == "table" and typeof(item.key) == "string" and typeof(item.value) == "number" then
+		if
+			typeof(item) == "table"
+			and typeof(item.key) == "string"
+			and typeof(item.value) == "number"
+			and CountryData.IsValid(item.key)
+		then
 			table.insert(top, {
 				code = item.key,
 				score = item.value,
@@ -167,12 +175,12 @@ function LeaderboardService.RefreshTop10()
 		end
 	end
 
-	cachedTop10 = top
-	broadcastTop10()
+	cachedTop6 = top
+	broadcastTop6()
 end
 
-function LeaderboardService.GetCachedTop10(): { LeaderboardEntry }
-	return cachedTop10
+function LeaderboardService.GetCachedTop6(): { LeaderboardEntry }
+	return cachedTop6
 end
 
 function LeaderboardService.Init(
@@ -194,7 +202,7 @@ function LeaderboardService.Init(
 	updateWorldBoard()
 
 	Players.PlayerAdded:Connect(function(player: Player)
-		remotes.LeaderboardUpdate:FireClient(player, cachedTop10, currentWeekKey)
+		remotes.LeaderboardUpdate:FireClient(player, cachedTop6, currentWeekKey)
 	end)
 
 	game:BindToClose(function()
@@ -204,7 +212,7 @@ function LeaderboardService.Init(
 	-- Initial read shortly after boot.
 	task.spawn(function()
 		task.wait(2)
-		LeaderboardService.RefreshTop10()
+		LeaderboardService.RefreshTop6()
 	end)
 
 	-- Flush loop every 60 seconds.
@@ -219,7 +227,7 @@ function LeaderboardService.Init(
 	task.spawn(function()
 		while true do
 			task.wait(READ_INTERVAL_SECONDS)
-			LeaderboardService.RefreshTop10()
+			LeaderboardService.RefreshTop6()
 		end
 	end)
 end

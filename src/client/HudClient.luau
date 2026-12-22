@@ -40,9 +40,14 @@ export type LeaderboardEntry = {
 	score: number,
 }
 
-local TEAM_GREEN = Color3.fromRGB(58, 206, 118)
-local ENEMY_RED = Color3.fromRGB(235, 76, 76)
-local NEUTRAL_SLATE = Color3.fromRGB(160, 170, 185)
+-- Clear friend/foe rule so enemies are always unmistakably distinct from teammates regardless of continent color:
+-- Highlight outline + overhead border = Green (teammate) / Red (enemy).
+-- Overhead dot + modal cards + leaderboard rows = Continent TeamColor.
+local TEAM_GREEN = Color3.fromRGB(34, 197, 94)
+local ENEMY_RED = Color3.fromRGB(239, 68, 68)
+local NEUTRAL_SLATE = Color3.fromRGB(148, 163, 184)
+
+local MAX_CONTINENTS = 6
 local MAX_KILLFEED_ROWS = 4
 local KILLFEED_DURATION = 5.5
 
@@ -83,16 +88,13 @@ local intermissionCountryLabel: TextLabel? = nil
 local intermissionBonusLabel: TextLabel? = nil
 local intermissionPlayerLabels: { TextLabel } = {}
 
--- Country confirmation modal refs
+-- 6-Continent Picker modal refs
 local countryModalBackdrop: Frame? = nil
-local modalBadgeFrame: Frame? = nil
-local modalDetectedLabel: TextLabel? = nil
 local modalErrorLabel: TextLabel? = nil
+local modalSubtitleLabel: TextLabel? = nil
 local modalConfirmBtn: TextButton? = nil
-local modalListHolder: Frame? = nil
-local modalSearchBox: TextBox? = nil
-local modalScroll: ScrollingFrame? = nil
-local modalSelectedCode: string = CountryData.DEFAULT_FALLBACK_CODE
+local modalCardButtons: { [string]: TextButton } = {}
+local modalSelectedCode: string? = nil
 local countryConfirmedLocal = false
 
 local hitmarkerToken = 0
@@ -120,17 +122,17 @@ local function formatTime(seconds: number): string
 	return string.format("%02d:%02d", m, s)
 end
 
-local function renderFlagOrBadge(parent: Frame, code: string)
+local function renderIconOrBadge(parent: Frame, code: string)
 	for _, child in parent:GetChildren() do
-		if child.Name == "FlagAsset" or child.Name == "FlagText" then
+		if child.Name == "ContinentIconAsset" or child.Name == "ContinentBadgeText" then
 			child:Destroy()
 		end
 	end
 
-	local assetId = CountryData.GetFlagAssetId(code)
+	local assetId = CountryData.GetIconAssetId(code)
 	if assetId ~= "" then
 		local img = Instance.new("ImageLabel")
-		img.Name = "FlagAsset"
+		img.Name = "ContinentIconAsset"
 		img.Size = UDim2.fromScale(1, 1)
 		img.BackgroundTransparency = 1
 		img.Image = assetId
@@ -138,12 +140,12 @@ local function renderFlagOrBadge(parent: Frame, code: string)
 		img.Parent = parent
 	else
 		local txt = Instance.new("TextLabel")
-		txt.Name = "FlagText"
+		txt.Name = "ContinentBadgeText"
 		txt.Size = UDim2.fromScale(1, 1)
 		txt.BackgroundTransparency = 1
 		txt.Font = Enum.Font.GothamBold
-		txt.TextSize = 13
-		txt.TextColor3 = Color3.fromRGB(242, 245, 250)
+		txt.TextSize = 12
+		txt.TextColor3 = CountryData.GetTeamColor(code)
 		txt.Text = CountryData.GetBadgeText(code)
 		txt.Parent = parent
 	end
@@ -176,6 +178,44 @@ local function updateWeaponButtonHighlight()
 			stroke.Color = if active
 				then Color3.fromRGB(112, 168, 240)
 				else Color3.fromRGB(58, 66, 80)
+		end
+	end
+end
+
+local function updateContinentCardHighlights()
+	for code, btn in modalCardButtons do
+		local info = CountryData.Get(code)
+		local teamColor = if info ~= nil then info.TeamColor else NEUTRAL_SLATE
+		local isSelected = modalSelectedCode == code
+		btn.BackgroundColor3 = if isSelected
+			then Color3.fromRGB(32, 42, 58)
+			else Color3.fromRGB(22, 27, 36)
+		local stroke = btn:FindFirstChildOfClass("UIStroke")
+		if stroke ~= nil then
+			stroke.Color = if isSelected then teamColor else Color3.fromRGB(52, 62, 78)
+			stroke.Thickness = if isSelected then 2.4 else 1.1
+		end
+		local selectedTag = btn:FindFirstChild("SelectedTag")
+		if selectedTag ~= nil and selectedTag:IsA("TextLabel") then
+			selectedTag.Visible = isSelected
+		end
+	end
+
+	local confirmBtn = modalConfirmBtn
+	if confirmBtn ~= nil then
+		local chosen = modalSelectedCode
+		if chosen ~= nil then
+			local info = CountryData.Get(chosen)
+			local label = if info ~= nil then info.Name else chosen
+			confirmBtn.Active = true
+			confirmBtn.BackgroundColor3 = if info ~= nil then info.TeamColor else TEAM_GREEN
+			confirmBtn.TextColor3 = Color3.fromRGB(12, 16, 22)
+			confirmBtn.Text = string.format("Confirm %s  %s", CountryData.GetBadgeText(chosen), label)
+		else
+			confirmBtn.Active = false
+			confirmBtn.BackgroundColor3 = Color3.fromRGB(48, 56, 70)
+			confirmBtn.TextColor3 = Color3.fromRGB(182, 192, 208)
+			confirmBtn.Text = "Select a Continent"
 		end
 	end
 end
@@ -215,7 +255,6 @@ local function buildCrosshair(parent: ScreenGui)
 	dot.BorderSizePixel = 0
 	dot.Parent = root
 
-	-- Hitmarker X ticks (flashes on hit / headshot).
 	local hm = Instance.new("Frame")
 	hm.Name = "Hitmarker"
 	hm.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -294,12 +333,11 @@ local function buildTopBar(parent: ScreenGui)
 	tLabel.Parent = timerFrame
 	timerLabel = tLabel
 
-	-- Subtle solo / same-country fallback banner right below timer.
 	local banner = Instance.new("Frame")
 	banner.Name = "SoloFallbackBanner"
 	banner.AnchorPoint = Vector2.new(0.5, 0)
 	banner.Position = UDim2.new(0.5, 0, 0, 62)
-	banner.Size = UDim2.fromOffset(360, 28)
+	banner.Size = UDim2.fromOffset(370, 28)
 	banner.BackgroundColor3 = Color3.fromRGB(48, 36, 18)
 	banner.BackgroundTransparency = 0.15
 	banner.BorderSizePixel = 0
@@ -314,7 +352,7 @@ local function buildTopBar(parent: ScreenGui)
 	bText.Font = Enum.Font.GothamMedium
 	bText.TextSize = 12
 	bText.TextColor3 = Color3.fromRGB(250, 214, 134)
-	bText.Text = "Waiting for rival countries — dummy hits don't count"
+	bText.Text = "Waiting for rival continents — dummy hits don't count"
 	bText.Parent = banner
 	soloBanner = banner
 end
@@ -323,14 +361,14 @@ local function buildLeaderboardDrawer(parent: ScreenGui)
 	local toggle = Instance.new("TextButton")
 	toggle.Name = "LeaderboardToggle"
 	toggle.Position = UDim2.fromOffset(14, 12)
-	toggle.Size = UDim2.fromOffset(112, 34)
+	toggle.Size = UDim2.fromOffset(118, 34)
 	toggle.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
 	toggle.BackgroundTransparency = 0.15
 	toggle.BorderSizePixel = 0
 	toggle.Font = Enum.Font.GothamBold
 	toggle.TextSize = 12
 	toggle.TextColor3 = Color3.fromRGB(238, 242, 248)
-	toggle.Text = "Top 10"
+	toggle.Text = "Continents"
 	toggle.Parent = parent
 	addCorner(toggle, 6)
 	addStroke(toggle, Color3.fromRGB(66, 78, 96), 1, 0.15)
@@ -338,7 +376,7 @@ local function buildLeaderboardDrawer(parent: ScreenGui)
 	local drawer = Instance.new("Frame")
 	drawer.Name = "LeaderboardDrawer"
 	drawer.Position = UDim2.fromOffset(14, 52)
-	drawer.Size = UDim2.fromOffset(230, 290)
+	drawer.Size = UDim2.fromOffset(252, 216)
 	drawer.BackgroundColor3 = Color3.fromRGB(15, 19, 26)
 	drawer.BackgroundTransparency = 0.08
 	drawer.BorderSizePixel = 0
@@ -356,7 +394,7 @@ local function buildLeaderboardDrawer(parent: ScreenGui)
 	title.TextSize = 12
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextColor3 = Color3.fromRGB(242, 245, 250)
-	title.Text = "Weekly Top 10 Countries"
+	title.Text = "Weekly Continent Standings"
 	title.Parent = drawer
 
 	local week = Instance.new("TextLabel")
@@ -371,20 +409,20 @@ local function buildLeaderboardDrawer(parent: ScreenGui)
 	week.Parent = drawer
 	leaderboardWeekLabel = week
 
-	for i = 1, 10 do
+	for i = 1, MAX_CONTINENTS do
 		local row = Instance.new("TextLabel")
-		row.Position = UDim2.fromOffset(12, 46 + (i - 1) * 23)
-		row.Size = UDim2.new(1, -24, 0, 20)
+		row.Position = UDim2.fromOffset(12, 48 + (i - 1) * 26)
+		row.Size = UDim2.new(1, -24, 0, 22)
 		row.BackgroundColor3 = Color3.fromRGB(24, 30, 40)
-		row.BackgroundTransparency = 0.35
+		row.BackgroundTransparency = 0.3
 		row.BorderSizePixel = 0
 		row.Font = Enum.Font.Code
-		row.TextSize = 12
+		row.TextSize = 11
 		row.TextXAlignment = Enum.TextXAlignment.Left
 		row.TextColor3 = Color3.fromRGB(218, 226, 238)
-		row.Text = string.format(" %02d. ---          0", i)
+		row.Text = string.format(" %d. [??] —              0", i)
 		row.Parent = drawer
-		addCorner(row, 3)
+		addCorner(row, 4)
 		table.insert(leaderboardRows, row)
 	end
 
@@ -399,7 +437,7 @@ local function buildKillfeed(parent: ScreenGui)
 	container.Name = "Killfeed"
 	container.AnchorPoint = Vector2.new(1, 0)
 	container.Position = UDim2.new(1, -14, 0, 12)
-	container.Size = UDim2.fromOffset(300, 120)
+	container.Size = UDim2.fromOffset(312, 120)
 	container.BackgroundTransparency = 1
 	container.Parent = parent
 
@@ -462,7 +500,6 @@ local function buildAmmoPanel(parent: ScreenGui)
 	ammoTxt.Parent = panel
 	ammoValueLabel = ammoTxt
 
-	-- Small button beside ammo panel to toggle next-respawn weapon picker.
 	local loadoutBtn = Instance.new("TextButton")
 	loadoutBtn.Name = "WeaponPickerToggle"
 	loadoutBtn.AnchorPoint = Vector2.new(1, 1)
@@ -548,7 +585,7 @@ local function buildIntermissionOverlay(parent: ScreenGui)
 	overlay.Name = "IntermissionOverlay"
 	overlay.AnchorPoint = Vector2.new(0.5, 0.5)
 	overlay.Position = UDim2.fromScale(0.5, 0.44)
-	overlay.Size = UDim2.fromOffset(360, 224)
+	overlay.Size = UDim2.fromOffset(376, 224)
 	overlay.BackgroundColor3 = Color3.fromRGB(14, 18, 25)
 	overlay.BackgroundTransparency = 0.08
 	overlay.BorderSizePixel = 0
@@ -577,7 +614,7 @@ local function buildIntermissionOverlay(parent: ScreenGui)
 	topC.TextSize = 14
 	topC.TextXAlignment = Enum.TextXAlignment.Left
 	topC.TextColor3 = Color3.fromRGB(245, 200, 92)
-	topC.Text = "Top Country: —"
+	topC.Text = "Top Continent: —"
 	topC.Parent = overlay
 	intermissionCountryLabel = topC
 
@@ -621,61 +658,7 @@ local function buildIntermissionOverlay(parent: ScreenGui)
 	end
 end
 
-local function populateCountryList(filterText: string)
-	local scroll = modalScroll
-	if scroll == nil then
-		return
-	end
-
-	for _, child in scroll:GetChildren() do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-
-	local needle = string.lower(string.gsub(filterText, "^%s*(.-)%s*$", "%1"))
-	local list = CountryData.GetSortedList()
-	local visibleCount = 0
-
-	for _, entry in list do
-		local hay = string.lower(entry.Code .. " " .. entry.Name)
-		if needle == "" or string.find(hay, needle, 1, true) ~= nil then
-			visibleCount += 1
-			local btn = Instance.new("TextButton")
-			btn.Name = "Country_" .. entry.Code
-			btn.Size = UDim2.new(1, -6, 0, 28)
-			btn.BackgroundColor3 = if entry.Code == modalSelectedCode
-				then Color3.fromRGB(48, 82, 128)
-				else Color3.fromRGB(26, 32, 42)
-			btn.BorderSizePixel = 0
-			btn.Font = Enum.Font.GothamMedium
-			btn.TextSize = 12
-			btn.TextXAlignment = Enum.TextXAlignment.Left
-			btn.TextColor3 = Color3.fromRGB(232, 238, 246)
-			btn.Text = string.format("  %s  %s", CountryData.GetBadgeText(entry.Code), entry.Name)
-			btn.Parent = scroll
-			addCorner(btn, 4)
-
-			btn.Activated:Connect(function()
-				modalSelectedCode = entry.Code
-				if modalBadgeFrame ~= nil then
-					renderFlagOrBadge(modalBadgeFrame, entry.Code)
-				end
-				if modalDetectedLabel ~= nil then
-					modalDetectedLabel.Text = entry.Name
-				end
-				if modalConfirmBtn ~= nil then
-					modalConfirmBtn.Text = "Confirm " .. CountryData.GetBadgeText(entry.Code)
-				end
-				populateCountryList(if modalSearchBox ~= nil then modalSearchBox.Text else "")
-			end)
-		end
-	end
-
-	scroll.CanvasSize = UDim2.fromOffset(0, visibleCount * 32 + 4)
-end
-
-local function buildCountryModal(parent: ScreenGui)
+local function buildContinentPickerModal(parent: ScreenGui)
 	local backdrop = Instance.new("Frame")
 	backdrop.Name = "CountryModalBackdrop"
 	backdrop.Size = UDim2.fromScale(1, 1)
@@ -688,68 +671,131 @@ local function buildCountryModal(parent: ScreenGui)
 	countryModalBackdrop = backdrop
 
 	local card = Instance.new("Frame")
-	card.Name = "CountryModalCard"
+	card.Name = "ContinentModalCard"
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.fromOffset(360, 260)
-	card.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
+	card.Size = UDim2.fromOffset(480, 344)
+	card.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
 	card.BorderSizePixel = 0
 	card.ZIndex = 21
 	card.Parent = backdrop
-	addCorner(card, 8)
-	addStroke(card, Color3.fromRGB(72, 84, 104), 1, 0)
+	addCorner(card, 10)
+	addStroke(card, Color3.fromRGB(68, 80, 100), 1, 0)
 
 	local title = Instance.new("TextLabel")
-	title.Position = UDim2.fromOffset(20, 18)
-	title.Size = UDim2.new(1, -40, 0, 24)
+	title.Position = UDim2.fromOffset(22, 18)
+	title.Size = UDim2.new(1, -44, 0, 24)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
-	title.TextSize = 18
+	title.TextSize = 19
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextColor3 = Color3.fromRGB(246, 249, 252)
-	title.Text = "Confirm Country"
+	title.Text = "Choose Your Continent"
 	title.ZIndex = 22
 	title.Parent = card
 
 	local subtitle = Instance.new("TextLabel")
-	subtitle.Position = UDim2.fromOffset(20, 42)
-	subtitle.Size = UDim2.new(1, -40, 0, 18)
+	subtitle.Position = UDim2.fromOffset(22, 44)
+	subtitle.Size = UDim2.new(1, -44, 0, 18)
 	subtitle.BackgroundTransparency = 1
 	subtitle.Font = Enum.Font.Gotham
 	subtitle.TextSize = 12
 	subtitle.TextXAlignment = Enum.TextXAlignment.Left
 	subtitle.TextColor3 = Color3.fromRGB(158, 170, 188)
-	subtitle.Text = "One-time selection saved permanently to your profile."
+	subtitle.Text = "Confirm your detected continent or select any of the 6 factions."
 	subtitle.ZIndex = 22
 	subtitle.Parent = card
+	modalSubtitleLabel = subtitle
 
-	local badgeFrame = Instance.new("Frame")
-	badgeFrame.Position = UDim2.fromOffset(20, 74)
-	badgeFrame.Size = UDim2.fromOffset(58, 38)
-	badgeFrame.BackgroundColor3 = Color3.fromRGB(30, 38, 50)
-	badgeFrame.BorderSizePixel = 0
-	badgeFrame.ZIndex = 22
-	badgeFrame.Parent = card
-	addCorner(badgeFrame, 5)
-	addStroke(badgeFrame, Color3.fromRGB(82, 96, 118), 1, 0)
-	modalBadgeFrame = badgeFrame
+	-- 2 x 3 Continent Card Grid
+	local gridHolder = Instance.new("Frame")
+	gridHolder.Position = UDim2.fromOffset(22, 74)
+	gridHolder.Size = UDim2.new(1, -44, 0, 174)
+	gridHolder.BackgroundTransparency = 1
+	gridHolder.ZIndex = 22
+	gridHolder.Parent = card
 
-	local detectedLbl = Instance.new("TextLabel")
-	detectedLbl.Position = UDim2.fromOffset(88, 74)
-	detectedLbl.Size = UDim2.new(1, -108, 0, 38)
-	detectedLbl.BackgroundTransparency = 1
-	detectedLbl.Font = Enum.Font.GothamBold
-	detectedLbl.TextSize = 16
-	detectedLbl.TextXAlignment = Enum.TextXAlignment.Left
-	detectedLbl.TextColor3 = Color3.fromRGB(242, 245, 250)
-	detectedLbl.Text = "United States"
-	detectedLbl.ZIndex = 22
-	detectedLbl.Parent = card
-	modalDetectedLabel = detectedLbl
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromOffset(138, 79)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = gridHolder
+
+	local continents = CountryData.GetSortedList()
+	for idx, entry in continents do
+		local btn = Instance.new("TextButton")
+		btn.Name = "Continent_" .. entry.Code
+		btn.LayoutOrder = idx
+		btn.AutoButtonColor = true
+		btn.BackgroundColor3 = Color3.fromRGB(22, 27, 36)
+		btn.BorderSizePixel = 0
+		btn.Text = ""
+		btn.ZIndex = 23
+		btn.Parent = gridHolder
+		addCorner(btn, 7)
+		addStroke(btn, Color3.fromRGB(52, 62, 78), 1.1, 0)
+
+		-- Colored top bar accent showing continent TeamColor
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(1, 0, 0, 4)
+		bar.BackgroundColor3 = entry.TeamColor
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 24
+		bar.Parent = btn
+		addCorner(bar, 2)
+
+		local iconSlot = Instance.new("Frame")
+		iconSlot.Position = UDim2.fromOffset(10, 14)
+		iconSlot.Size = UDim2.fromOffset(42, 24)
+		iconSlot.BackgroundColor3 = Color3.fromRGB(14, 18, 25)
+		iconSlot.BorderSizePixel = 0
+		iconSlot.ZIndex = 24
+		iconSlot.Parent = btn
+		addCorner(iconSlot, 4)
+		addStroke(iconSlot, entry.TeamColor, 1, 0.35)
+		renderIconOrBadge(iconSlot, entry.Code)
+
+		local selectedTag = Instance.new("TextLabel")
+		selectedTag.Name = "SelectedTag"
+		selectedTag.AnchorPoint = Vector2.new(1, 0)
+		selectedTag.Position = UDim2.new(1, -10, 0, 16)
+		selectedTag.Size = UDim2.fromOffset(60, 18)
+		selectedTag.BackgroundTransparency = 1
+		selectedTag.Font = Enum.Font.GothamBold
+		selectedTag.TextSize = 10
+		selectedTag.TextXAlignment = Enum.TextXAlignment.Right
+		selectedTag.TextColor3 = entry.TeamColor
+		selectedTag.Text = "SELECTED"
+		selectedTag.Visible = false
+		selectedTag.ZIndex = 24
+		selectedTag.Parent = btn
+
+		local nameLabel = Instance.new("TextLabel")
+		nameLabel.Position = UDim2.fromOffset(10, 46)
+		nameLabel.Size = UDim2.new(1, -20, 0, 22)
+		nameLabel.BackgroundTransparency = 1
+		nameLabel.Font = Enum.Font.GothamBold
+		nameLabel.TextSize = 13
+		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+		nameLabel.TextColor3 = Color3.fromRGB(240, 244, 250)
+		nameLabel.Text = entry.Name
+		nameLabel.ZIndex = 24
+		nameLabel.Parent = btn
+
+		btn.Activated:Connect(function()
+			modalSelectedCode = entry.Code
+			if modalErrorLabel ~= nil then
+				modalErrorLabel.Text = ""
+			end
+			updateContinentCardHighlights()
+		end)
+
+		modalCardButtons[entry.Code] = btn
+	end
 
 	local errLbl = Instance.new("TextLabel")
-	errLbl.Position = UDim2.fromOffset(20, 118)
-	errLbl.Size = UDim2.new(1, -40, 0, 18)
+	errLbl.Position = UDim2.fromOffset(22, 256)
+	errLbl.Size = UDim2.new(1, -44, 0, 18)
 	errLbl.BackgroundTransparency = 1
 	errLbl.Font = Enum.Font.GothamMedium
 	errLbl.TextSize = 11
@@ -762,103 +808,32 @@ local function buildCountryModal(parent: ScreenGui)
 
 	local confirmBtn = Instance.new("TextButton")
 	confirmBtn.Name = "ConfirmCountryButton"
-	confirmBtn.Position = UDim2.fromOffset(20, 146)
-	confirmBtn.Size = UDim2.new(1, -40, 0, 40)
-	confirmBtn.BackgroundColor3 = Color3.fromRGB(48, 132, 86)
+	confirmBtn.Position = UDim2.fromOffset(22, 282)
+	confirmBtn.Size = UDim2.new(1, -44, 0, 42)
+	confirmBtn.BackgroundColor3 = Color3.fromRGB(48, 56, 70)
 	confirmBtn.BorderSizePixel = 0
 	confirmBtn.Font = Enum.Font.GothamBold
 	confirmBtn.TextSize = 14
-	confirmBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	confirmBtn.Text = "Confirm [US]"
+	confirmBtn.TextColor3 = Color3.fromRGB(182, 192, 208)
+	confirmBtn.Text = "Select a Continent"
+	confirmBtn.Active = false
 	confirmBtn.ZIndex = 22
 	confirmBtn.Parent = card
 	addCorner(confirmBtn, 6)
 	modalConfirmBtn = confirmBtn
 
-	local overrideBtn = Instance.new("TextButton")
-	overrideBtn.Name = "OverrideCountryButton"
-	overrideBtn.Position = UDim2.fromOffset(20, 196)
-	overrideBtn.Size = UDim2.new(1, -40, 0, 32)
-	overrideBtn.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
-	overrideBtn.BorderSizePixel = 0
-	overrideBtn.Font = Enum.Font.GothamMedium
-	overrideBtn.TextSize = 12
-	overrideBtn.TextColor3 = Color3.fromRGB(198, 208, 224)
-	overrideBtn.Text = "Choose a different country"
-	overrideBtn.ZIndex = 22
-	overrideBtn.Parent = card
-	addCorner(overrideBtn, 5)
-	addStroke(overrideBtn, Color3.fromRGB(64, 74, 92), 1, 0)
-
-	-- Expandable searchable country list
-	local listHolder = Instance.new("Frame")
-	listHolder.Position = UDim2.fromOffset(20, 238)
-	listHolder.Size = UDim2.new(1, -40, 0, 186)
-	listHolder.BackgroundTransparency = 1
-	listHolder.Visible = false
-	listHolder.ZIndex = 22
-	listHolder.Parent = card
-	modalListHolder = listHolder
-
-	local search = Instance.new("TextBox")
-	search.PlaceholderText = "Search country name or code (e.g. GH, Brazil)..."
-	search.PlaceholderColor3 = Color3.fromRGB(122, 134, 152)
-	search.Position = UDim2.fromOffset(0, 0)
-	search.Size = UDim2.new(1, 0, 0, 30)
-	search.BackgroundColor3 = Color3.fromRGB(12, 16, 22)
-	search.BorderSizePixel = 0
-	search.Font = Enum.Font.Gotham
-	search.TextSize = 12
-	search.TextXAlignment = Enum.TextXAlignment.Left
-	search.ClearTextOnFocus = false
-	search.Text = ""
-	search.TextColor3 = Color3.fromRGB(240, 244, 250)
-	search.ZIndex = 23
-	search.Parent = listHolder
-	addCorner(search, 4)
-	addStroke(search, Color3.fromRGB(64, 76, 94), 1, 0)
-	modalSearchBox = search
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Position = UDim2.fromOffset(0, 38)
-	scroll.Size = UDim2.new(1, 0, 0, 146)
-	scroll.BackgroundColor3 = Color3.fromRGB(14, 18, 24)
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 5
-	scroll.CanvasSize = UDim2.fromOffset(0, 0)
-	scroll.ZIndex = 23
-	scroll.Parent = listHolder
-	addCorner(scroll, 4)
-
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.Padding = UDim.new(0, 4)
-	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	listLayout.Parent = scroll
-	modalScroll = scroll
-
-	overrideBtn.Activated:Connect(function()
-		local show = not listHolder.Visible
-		listHolder.Visible = show
-		card.Size = if show then UDim2.fromOffset(360, 444) else UDim2.fromOffset(360, 260)
-		overrideBtn.Text = if show then "Hide country list" else "Choose a different country"
-		if show then
-			populateCountryList(search.Text)
-		end
-	end)
-
-	search:GetPropertyChangedSignal("Text"):Connect(function()
-		populateCountryList(search.Text)
-	end)
-
 	confirmBtn.Activated:Connect(function()
 		local remotes = remotesRef
-		if remotes == nil or countryConfirmedLocal then
+		local chosen = modalSelectedCode
+		if remotes == nil or countryConfirmedLocal or chosen == nil then
 			return
 		end
 		confirmBtn.Active = false
 		confirmBtn.Text = "Saving..."
-		remotes.ConfirmCountry:FireServer(modalSelectedCode)
+		remotes.ConfirmCountry:FireServer(chosen)
 	end)
+
+	updateContinentCardHighlights()
 end
 
 local function updateCharacterReadability(targetPlayer: Player)
@@ -870,13 +845,20 @@ local function updateCharacterReadability(targetPlayer: Player)
 		return
 	end
 
-	local myCountry = CountryData.NormalizeCode(localPlayer:GetAttribute("Country"))
-	local targetCountry = CountryData.NormalizeCode(targetPlayer:GetAttribute("Country"))
-	local isTeammate = myCountry ~= nil and targetCountry ~= nil and myCountry == targetCountry
-	local teamColor = if targetCountry == nil
+	local myContinent = CountryData.NormalizeCode(localPlayer:GetAttribute("Country"))
+	local targetContinent = CountryData.NormalizeCode(targetPlayer:GetAttribute("Country"))
+	local isTeammate = myContinent ~= nil and targetContinent ~= nil and myContinent == targetContinent
+
+	-- Clear rule: Highlight & overhead border are ALWAYS Green (ally) or Red (enemy).
+	local friendFoeColor = if targetContinent == nil
 		then NEUTRAL_SLATE
 		elseif isTeammate then TEAM_GREEN
 		else ENEMY_RED
+
+	-- Faction dot uses the player's continent TeamColor for instant continent identity.
+	local factionColor = if targetContinent ~= nil
+		then CountryData.GetTeamColor(targetContinent)
+		else NEUTRAL_SLATE
 
 	-- Occluded Highlight (never a wallhack).
 	local existingHighlight = activeHighlights[targetPlayer]
@@ -888,14 +870,14 @@ local function updateCharacterReadability(targetPlayer: Player)
 		hl.Name = "CountryTeamHighlight"
 		hl.DepthMode = Enum.HighlightDepthMode.Occluded
 		hl.FillTransparency = 0.86
-		hl.OutlineTransparency = 0.1
+		hl.OutlineTransparency = 0.08
 		hl.Adornee = char
 		hl.Parent = char
 		activeHighlights[targetPlayer] = hl
 		existingHighlight = hl
 	end
-	existingHighlight.FillColor = teamColor
-	existingHighlight.OutlineColor = teamColor
+	existingHighlight.FillColor = friendFoeColor
+	existingHighlight.OutlineColor = friendFoeColor
 
 	-- Compact overhead BillboardGui badge (AlwaysOnTop = false, MaxDistance = 85).
 	local head = char:FindFirstChild("Head")
@@ -908,15 +890,16 @@ local function updateCharacterReadability(targetPlayer: Player)
 			if badgeFrame ~= nil and badgeFrame:IsA("Frame") then
 				local stroke = badgeFrame:FindFirstChild("TeamStroke")
 				if stroke ~= nil and stroke:IsA("UIStroke") then
-					stroke.Color = teamColor
+					stroke.Color = friendFoeColor
 				end
 				local dot = badgeFrame:FindFirstChild("TeamDot")
 				if dot ~= nil and dot:IsA("Frame") then
-					dot.BackgroundColor3 = teamColor
+					dot.BackgroundColor3 = factionColor
 				end
 				local label = badgeFrame:FindFirstChild("CodeLabel")
 				if label ~= nil and label:IsA("TextLabel") then
-					label.Text = CountryData.GetBadgeText(targetCountry)
+					label.Text = CountryData.GetBadgeText(targetContinent)
+					label.TextColor3 = Color3.fromRGB(244, 247, 252)
 				end
 			end
 		end
@@ -945,33 +928,28 @@ function HudClient.OnCountryPrompt(payload: { detectedCode: string?, isConfirmed
 		return
 	end
 
-	local initialCode = CountryData.NormalizeCode(payload.detectedCode) or CountryData.DEFAULT_FALLBACK_CODE
-	modalSelectedCode = initialCode
-	local entry = CountryData.Get(initialCode)
+	local detected = CountryData.NormalizeCode(payload.detectedCode)
+	modalSelectedCode = detected
 
-	if modalBadgeFrame ~= nil then
-		renderFlagOrBadge(modalBadgeFrame, initialCode)
+	if modalSubtitleLabel ~= nil then
+		if detected ~= nil then
+			local entry = CountryData.Get(detected)
+			local label = if entry ~= nil then entry.Name else detected
+			modalSubtitleLabel.Text = string.format(
+				"Detected %s %s — confirm below or choose any other continent.",
+				CountryData.GetBadgeText(detected),
+				label
+			)
+		else
+			modalSubtitleLabel.Text = "Confirm your faction — pick any of the 6 continents below."
+		end
 	end
-	if modalDetectedLabel ~= nil then
-		modalDetectedLabel.Text = if entry ~= nil then entry.Name else initialCode
-	end
-	if modalConfirmBtn ~= nil then
-		modalConfirmBtn.Active = true
-		modalConfirmBtn.Text = "Confirm " .. CountryData.GetBadgeText(initialCode)
-	end
+
 	if modalErrorLabel ~= nil then
 		modalErrorLabel.Text = payload.errorMessage or ""
 	end
 
-	if modalListHolder ~= nil and payload.detectedCode == nil then
-		modalListHolder.Visible = true
-		local card = backdrop:FindFirstChild("CountryModalCard")
-		if card ~= nil and card:IsA("Frame") then
-			card.Size = UDim2.fromOffset(360, 444)
-		end
-		populateCountryList("")
-	end
-
+	updateContinentCardHighlights()
 	backdrop.Visible = true
 	updateWeaponPickerVisibility()
 end
@@ -1037,15 +1015,22 @@ function HudClient.OnKillfeed(payload: KillfeedPayload)
 		end
 	end
 
+	local killerColor = CountryData.GetTeamColor(payload.killerCountry)
+
 	local row = Instance.new("Frame")
-	row.Size = UDim2.fromOffset(290, 24)
+	row.Size = UDim2.fromOffset(304, 24)
 	row.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
 	row.BackgroundTransparency = 0.2
 	row.BorderSizePixel = 0
 	row.LayoutOrder = math.floor(os.clock() * 1000)
 	row.Parent = container
 	addCorner(row, 4)
-	addStroke(row, if payload.isHeadshot then Color3.fromRGB(245, 196, 84) else Color3.fromRGB(60, 72, 90), 1, 0.35)
+	addStroke(
+		row,
+		if payload.isHeadshot then Color3.fromRGB(245, 196, 84) else killerColor,
+		1,
+		0.3
+	)
 
 	local text = Instance.new("TextLabel")
 	text.Size = UDim2.new(1, -12, 1, 0)
@@ -1065,11 +1050,10 @@ function HudClient.OnKillfeed(payload: KillfeedPayload)
 	)
 	text.Parent = row
 
-	local entry = {
+	table.insert(killfeedEntries, {
 		frame = row,
 		expiresAt = os.clock() + KILLFEED_DURATION,
-	}
-	table.insert(killfeedEntries, entry)
+	})
 end
 
 function HudClient.OnRoundState(payload: RoundPayload)
@@ -1090,19 +1074,24 @@ function HudClient.OnRoundState(payload: RoundPayload)
 		if isIntermission then
 			if intermissionCountryLabel ~= nil then
 				if payload.topCountry ~= nil and payload.topCountryPoints > 0 then
+					local info = CountryData.Get(payload.topCountry)
+					local name = if info ~= nil then info.Name else payload.topCountry
 					intermissionCountryLabel.Text = string.format(
-						"Round Top Country: %s (%d pts)",
+						"Round Top Continent: %s %s (%d pts)",
 						CountryData.GetBadgeText(payload.topCountry),
+						name,
 						payload.topCountryPoints
 					)
+					intermissionCountryLabel.TextColor3 = CountryData.GetTeamColor(payload.topCountry)
 				else
-					intermissionCountryLabel.Text = "Round Top Country: No score yet"
+					intermissionCountryLabel.Text = "Round Top Continent: No score yet"
+					intermissionCountryLabel.TextColor3 = Color3.fromRGB(245, 200, 92)
 				end
 			end
 			if intermissionBonusLabel ~= nil then
 				intermissionBonusLabel.Text = if payload.victoryBonusAwarded
 					then "+5 global victory bonus awarded"
-					else "Bonus requires 4+ active players and 2+ countries"
+					else "Bonus requires 4+ active players and 2+ continents"
 			end
 			for i = 1, 3 do
 				local lbl = intermissionPlayerLabels[i]
@@ -1131,15 +1120,17 @@ function HudClient.OnLeaderboardUpdate(entries: { LeaderboardEntry }, weekKey: s
 	if leaderboardWeekLabel ~= nil then
 		leaderboardWeekLabel.Text = weekKey
 	end
-	for i = 1, 10 do
+	for i = 1, MAX_CONTINENTS do
 		local row = leaderboardRows[i]
 		if row ~= nil then
 			local e = entries[i]
 			if e ~= nil then
-				row.Text = string.format(" %02d. %-6s %8d", i, CountryData.GetBadgeText(e.code), e.score)
-				row.TextColor3 = Color3.fromRGB(238, 242, 248)
+				local info = CountryData.Get(e.code)
+				local name = if info ~= nil then info.Name else e.code
+				row.Text = string.format(" %d. %s %-13s %5d", i, CountryData.GetBadgeText(e.code), name, e.score)
+				row.TextColor3 = CountryData.GetTeamColor(e.code)
 			else
-				row.Text = string.format(" %02d. ---          0", i)
+				row.Text = string.format(" %d. [??] —              0", i)
 				row.TextColor3 = Color3.fromRGB(132, 144, 162)
 			end
 		end
@@ -1202,7 +1193,7 @@ function HudClient.Init(remotes: RemoteSetup.Remotes, onSelectWeapon: (string) -
 	buildAmmoPanel(gui)
 	buildWeaponPicker(gui)
 	buildIntermissionOverlay(gui)
-	buildCountryModal(gui)
+	buildContinentPickerModal(gui)
 
 	remotes.CountryPrompt.OnClientEvent:Connect(HudClient.OnCountryPrompt)
 	remotes.AmmoState.OnClientEvent:Connect(HudClient.OnAmmoState)

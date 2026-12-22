@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react';
 import type { AuditCheck } from '../utils/luauAudit';
-import { WEAPON_TABLE } from '../data/repoManifest';
+import { CONTINENT_TABLE, WEAPON_TABLE } from '../data/repoManifest';
 
 interface AuditPanelProps {
   checks: AuditCheck[];
@@ -31,6 +31,47 @@ export function AuditPanel({ checks, fileCount, totalLines }: AuditPanelProps) {
           <p className="mt-1 text-2xl font-semibold font-mono tabular-nums text-slate-900">
             {totalLines.toLocaleString()}
           </p>
+        </div>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200">
+          <h2 className="text-sm font-semibold text-slate-900">6 Continent Factions</h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                <th className="py-2.5 px-5 font-medium">Code</th>
+                <th className="py-2.5 px-4 font-medium">Continent</th>
+                <th className="py-2.5 px-4 font-medium">TeamColor (RGB)</th>
+                <th className="py-2.5 px-5 font-medium text-right">ISO Codes Mapped</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {CONTINENT_TABLE.map((c) => (
+                <tr key={c.code} className="hover:bg-slate-50/70">
+                  <td className="py-3 px-5 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                    [{c.code}]
+                  </td>
+                  <td className="py-3 px-4 font-medium text-sm text-slate-900">{c.name}</td>
+                  <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="w-3 h-3 rounded-sm shrink-0 border border-slate-300"
+                        style={{ backgroundColor: c.color }}
+                        aria-hidden="true"
+                      />
+                      ({c.rgb})
+                    </span>
+                  </td>
+                  <td className="py-3 px-5 text-right font-mono tabular-nums text-slate-800">
+                    {c.isoCount}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 

@@ -125,11 +125,11 @@ export function ArenaBlueprint() {
               x={0}
               y={96}
               textAnchor="middle"
-              fontSize={5.5}
+              fontSize={5.2}
               fill="#0f172a"
               fontFamily="JetBrains Mono, monospace"
             >
-              TOP 10 BOARD
+              CONTINENTS BOARD
             </text>
 
             {/* 10 Spawn pads */}
@@ -219,7 +219,7 @@ export function ArenaBlueprint() {
             </li>
             <li className="flex items-center gap-3">
               <span className="w-3.5 h-2 bg-slate-900 shrink-0" aria-hidden="true" />
-              <span>In-world SurfaceGui Top 10 board</span>
+              <span>In-world SurfaceGui 6-Continent board</span>
             </li>
           </ul>
         </section>
@@ -249,7 +249,7 @@ export function ArenaBlueprint() {
             </div>
             <div className="flex justify-between pt-2 gap-4">
               <dt className="text-slate-500">Bonus gate</dt>
-              <dd className="font-mono tabular-nums text-slate-900">4+ players, 2+ nations</dd>
+              <dd className="font-mono tabular-nums text-slate-900">4+ players, 2+ continents</dd>
             </div>
           </dl>
         </section>

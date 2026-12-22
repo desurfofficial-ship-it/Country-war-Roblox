@@ -10,6 +10,7 @@ local RemoteSetup = require(ReplicatedStorage.Shared.RemoteSetup)
 
 type ProfileData = {
 	CountryCode: string?,
+	ContinentCode: string?,
 	ConfirmedAt: number?,
 }
 
@@ -35,15 +36,23 @@ local function loadPlayerProfile(player: Player)
 		return
 	end
 
-	local savedCode: string? = nil
+	local savedContinent: string? = nil
+	local legacyIsoCode: string? = nil
 	local store = profileStore
+
 	if store ~= nil then
 		local ok, result = pcall(function(): any
 			return store:GetAsync(getProfileKey(player.UserId))
 		end)
 		if ok and typeof(result) == "table" then
 			local data = result :: ProfileData
-			savedCode = CountryData.NormalizeCode(data.CountryCode)
+			local rawSaved = data.ContinentCode or data.CountryCode
+			-- Only auto-accept if the saved code is one of the 6 valid continent codes.
+			savedContinent = CountryData.NormalizeCode(rawSaved)
+			-- If an older test profile held a legacy ISO code (e.g. "US"), map it as the pre-selected suggestion.
+			if savedContinent == nil and typeof(rawSaved) == "string" then
+				legacyIsoCode = CountryData.getContinentForIso(rawSaved)
+			end
 		elseif not ok then
 			warn("[CountryService] Failed to load profile for", player.UserId, result)
 		end
@@ -54,35 +63,35 @@ local function loadPlayerProfile(player: Player)
 		return
 	end
 
-	if savedCode ~= nil then
+	if savedContinent ~= nil then
 		confirmedByPlayer[player] = true
-		detectedByPlayer[player] = savedCode
-		player:SetAttribute("Country", savedCode)
+		detectedByPlayer[player] = savedContinent
+		player:SetAttribute("Country", savedContinent)
 		player:SetAttribute("CountryConfirmed", true)
 		remotes.CountryPrompt:FireClient(player, {
-			detectedCode = savedCode,
+			detectedCode = savedContinent,
 			isConfirmed = true,
 			errorMessage = nil,
 		})
 		return
 	end
 
-	-- New player: auto-detect region via LocalizationService and validate against CountryData.
-	local regionOk, regionResult = pcall(
-		LocalizationService.GetCountryRegionForPlayerAsync,
-		LocalizationService,
-		player
-	)
-
-	if player.Parent ~= Players then
-		return
-	end
-
-	local validDetected: string? = nil
-	if regionOk then
-		validDetected = CountryData.NormalizeCode(regionResult)
-	else
-		warn("[CountryService] LocalizationService region lookup failed for", player.UserId, regionResult)
+	-- New player (or legacy ISO profile): detect region and map to continent via getContinentForIso.
+	local validDetected: string? = legacyIsoCode
+	if validDetected == nil then
+		local regionOk, regionResult = pcall(
+			LocalizationService.GetCountryRegionForPlayerAsync,
+			LocalizationService,
+			player
+		)
+		if player.Parent ~= Players then
+			return
+		end
+		if regionOk and typeof(regionResult) == "string" then
+			validDetected = CountryData.getContinentForIso(regionResult)
+		elseif not regionOk then
+			warn("[CountryService] LocalizationService region lookup failed for", player.UserId, regionResult)
+		end
 	end
 
 	confirmedByPlayer[player] = false
@@ -94,7 +103,7 @@ local function loadPlayerProfile(player: Player)
 		detectedCode = validDetected,
 		isConfirmed = false,
 		errorMessage = if validDetected == nil
-			then "Could not auto-detect your region. Please select your country."
+			then "Could not auto-detect your continent. Pick any of the 6 factions below."
 			else nil,
 	})
 end
@@ -105,7 +114,7 @@ local function onConfirmCountry(player: Player, rawCode: any)
 		return
 	end
 
-	-- Already permanently confirmed (no 7-day switch or repeated overwrite).
+	-- Already permanently confirmed with a valid 6-continent code.
 	if confirmedByPlayer[player] == true then
 		return
 	end
@@ -119,7 +128,7 @@ local function onConfirmCountry(player: Player, rawCode: any)
 		remotes.CountryPrompt:FireClient(player, {
 			detectedCode = detectedByPlayer[player],
 			isConfirmed = false,
-			errorMessage = "Please select a valid country from the list.",
+			errorMessage = "Please choose one of the 6 continents.",
 		})
 		return
 	end
@@ -131,12 +140,13 @@ local function onConfirmCountry(player: Player, rawCode: any)
 		local ok, err = pcall(function()
 			store:SetAsync(getProfileKey(player.UserId), {
 				CountryCode = normalized,
+				ContinentCode = normalized,
 				ConfirmedAt = os.time(),
 			})
 		end)
 		if not ok then
 			saveOk = false
-			warn("[CountryService] Could not persist country for", player.UserId, err)
+			warn("[CountryService] Could not persist continent for", player.UserId, err)
 		end
 	end
 	savingByPlayer[player] = nil
@@ -199,7 +209,7 @@ end
 function CountryService.GetActiveCountryCounts(): (number, number, { [string]: number })
 	local counts: { [string]: number } = {}
 	local playerCount = 0
-	local countryCount = 0
+	local factionCount = 0
 
 	for _, player in Players:GetPlayers() do
 		local code = CountryService.GetCountry(player)
@@ -207,13 +217,13 @@ function CountryService.GetActiveCountryCounts(): (number, number, { [string]: n
 			playerCount += 1
 			if counts[code] == nil then
 				counts[code] = 0
-				countryCount += 1
+				factionCount += 1
 			end
 			counts[code] += 1
 		end
 	end
 
-	return playerCount, countryCount, counts
+	return playerCount, factionCount, counts
 end
 
 return CountryService

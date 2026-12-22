@@ -184,7 +184,7 @@ export default function App() {
               Rojo-Ready Roblox Hitscan Shooter MVP
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Country vs. Country v1 codebase with server-validated hitscan, batched weekly leaderboards, touch auto-fire, and procedural greybox arena.
+              6-Continent v1 codebase (NA, SA, EU, AS, AF, OC) with server-validated hitscan, batched weekly leaderboards, touch auto-fire, and procedural greybox arena.
             </p>
           </div>
           <p className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">

@@ -236,7 +236,7 @@ local function createWorldLeaderboard(parent: Instance): ({ TextLabel }, TextLab
 	title.TextSize = 22
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextColor3 = Color3.fromRGB(242, 245, 250)
-	title.Text = "WEEKLY TOP 10 COUNTRIES"
+	title.Text = "WEEKLY CONTINENT STANDINGS"
 	title.Parent = bg
 
 	local subtitle = Instance.new("TextLabel")
@@ -251,24 +251,24 @@ local function createWorldLeaderboard(parent: Instance): ({ TextLabel }, TextLab
 	subtitle.Parent = bg
 
 	local rows: { TextLabel } = {}
-	for i = 1, 10 do
-		local col = if i <= 5 then 0 else 1
-		local rowIndex = if i <= 5 then (i - 1) else (i - 6)
+	for i = 1, 6 do
+		local col = if i <= 3 then 0 else 1
+		local rowIndex = if i <= 3 then (i - 1) else (i - 4)
 		local row = Instance.new("TextLabel")
 		row.Name = "Rank_" .. tostring(i)
-		row.Size = UDim2.new(0.48, 0, 0, 38)
-		row.Position = UDim2.new(col * 0.52, 0, 0, 62 + rowIndex * 44)
+		row.Size = UDim2.new(0.48, 0, 0, 62)
+		row.Position = UDim2.new(col * 0.52, 0, 0, 68 + rowIndex * 74)
 		row.BackgroundColor3 = Color3.fromRGB(27, 33, 44)
 		row.BorderSizePixel = 0
 		row.Font = Enum.Font.Code
-		row.TextSize = 16
+		row.TextSize = 15
 		row.TextXAlignment = Enum.TextXAlignment.Left
 		row.TextColor3 = Color3.fromRGB(224, 232, 242)
-		row.Text = string.format("  %02d. ---        0", i)
+		row.Text = string.format("  %d. [??] —                  0", i)
 		row.Parent = bg
 
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 4)
+		corner.CornerRadius = UDim.new(0, 5)
 		corner.Parent = row
 
 		table.insert(rows, row)
